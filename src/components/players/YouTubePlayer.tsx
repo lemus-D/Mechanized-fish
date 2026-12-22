@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { pickTrack, type CaptionMode, type CaptionTrack } from "@/lib/captions";
 import type { Language } from "@/lib/languages";
 import { loadYouTubeApi, PlayerState, type YTPlayer } from "./youtube-api";
 
@@ -9,12 +10,17 @@ export interface PlayerProps {
   /** Whether this video is the one on screen (more than half visible). */
   active: boolean;
   muted: boolean;
-  captions: boolean;
+  captions: CaptionMode;
   target: Language;
   native: Language;
   /** Unmuted autoplay was refused by the browser; the player fell back to muted. */
   onAutoplayBlocked: () => void;
   onUnavailable: () => void;
+}
+
+function showCaptions(player: YTPlayer, mode: Exclude<CaptionMode, "off">, target: Language, native: Language) {
+  const tracks = player.getOption("captions", "tracklist");
+  player.setOption("captions", "track", pickTrack(mode, target, native, Array.isArray(tracks) ? (tracks as CaptionTrack[]) : []));
 }
 
 /**
@@ -29,9 +35,9 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
   const [userPaused, setUserPaused] = useState(false);
 
   // Latest values, readable from player callbacks without recreating the player.
-  const latest = useRef({ captions, target, muted, onAutoplayBlocked, onUnavailable });
+  const latest = useRef({ captions, target, native, muted, onAutoplayBlocked, onUnavailable });
   useEffect(() => {
-    latest.current = { captions, target, muted, onAutoplayBlocked, onUnavailable };
+    latest.current = { captions, target, native, muted, onAutoplayBlocked, onUnavailable };
   });
 
   useEffect(() => {
@@ -51,7 +57,7 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
             controls: 0,
             rel: 0,
             mute: latest.current.muted ? 1 : 0,
-            cc_load_policy: latest.current.captions ? 1 : 0,
+            cc_load_policy: latest.current.captions === "off" ? 0 : 1,
             cc_lang_pref: target,
             hl: native,
             origin: window.location.origin,
@@ -65,9 +71,9 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
               }
             },
             onApiChange: (e) => {
-              if (latest.current.captions) {
-                e.target.setOption("captions", "track", { languageCode: latest.current.target });
-              }
+              // The track list is only known once the captions module has loaded.
+              const { captions, target, native } = latest.current;
+              if (captions !== "off") showCaptions(e.target, captions, target, native);
             },
             onError: () => latest.current.onUnavailable(),
           },
@@ -126,13 +132,13 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
     const player = playerRef.current;
     if (!ready || !player) return;
     // The captions module isn't part of the documented API, but is the only way to toggle captions at runtime.
-    if (captions) {
+    if (captions !== "off") {
       player.loadModule("captions");
-      player.setOption("captions", "track", { languageCode: target });
+      showCaptions(player, captions, target, native);
     } else {
       player.unloadModule("captions");
     }
-  }, [ready, captions, target]);
+  }, [ready, captions, target, native]);
 
   return (
     <div className="relative h-full w-full bg-black">
