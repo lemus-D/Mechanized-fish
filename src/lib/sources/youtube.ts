@@ -1,5 +1,7 @@
 import type { Language } from "@/lib/languages";
-import type { SourceAdapter, VideoCandidate } from "./types";
+import { lessonLevel, type Level } from "@/lib/levels";
+import type { Topic } from "@/lib/topics";
+import type { DiscoveredVideo, SourceAdapter, VideoCandidate } from "./types";
 
 // Overridable for local testing against a mock server.
 const API = process.env.YOUTUBE_API_BASE ?? "https://www.googleapis.com/youtube/v3";
@@ -7,10 +9,47 @@ const API = process.env.YOUTUBE_API_BASE ?? "https://www.googleapis.com/youtube/
 /** YouTube Shorts can be up to 3 minutes long. */
 const MAX_DURATION_SECONDS = 180;
 
-/** Search terms per spoken language. Each search costs 100 quota units (default quota: 10,000/day). */
-const QUERIES: Record<Language, string[]> = {
-  es: ["receta fácil", "viajes", "humor", "datos curiosos", "historia", "ciencia", "vida diaria", "comida callejera", "consejos", "cultura"],
-  en: ["easy recipe", "travel", "comedy", "fun facts", "history", "science", "day in my life", "street food", "life tips", "culture"],
+/**
+ * Search terms per spoken language. Each search costs 100 quota units (default quota: 10,000/day).
+ * Terms with a topic find ordinary videos; those without find language lessons, which get a level instead.
+ */
+const SEARCHES: Record<Language, { q: string; topic?: Topic }[]> = {
+  es: [
+    { q: "receta fácil", topic: "food" },
+    { q: "comida callejera", topic: "food" },
+    { q: "viajes", topic: "travel" },
+    { q: "humor", topic: "comedy" },
+    { q: "datos curiosos", topic: "facts" },
+    { q: "historia", topic: "history" },
+    { q: "ciencia", topic: "science" },
+    { q: "vida diaria", topic: "life" },
+    { q: "consejos", topic: "life" },
+    { q: "cultura", topic: "culture" },
+    { q: "español para principiantes" },
+    { q: "aprender español básico" },
+    { q: "slow spanish comprehensible input" },
+    { q: "español intermedio" },
+    { q: "español para extranjeros" },
+    { q: "aprende español con historias" },
+  ],
+  en: [
+    { q: "easy recipe", topic: "food" },
+    { q: "street food", topic: "food" },
+    { q: "travel", topic: "travel" },
+    { q: "comedy", topic: "comedy" },
+    { q: "fun facts", topic: "facts" },
+    { q: "history", topic: "history" },
+    { q: "science", topic: "science" },
+    { q: "day in my life", topic: "life" },
+    { q: "life tips", topic: "life" },
+    { q: "culture", topic: "culture" },
+    { q: "english for beginners" },
+    { q: "basic english listening practice" },
+    { q: "slow easy english" },
+    { q: "intermediate english listening" },
+    { q: "learn english with stories" },
+    { q: "english conversation practice" },
+  ],
 };
 
 const REGION: Record<Language, string> = { es: "MX", en: "US" };
@@ -119,8 +158,8 @@ export function createYouTubeAdapter(opts: YouTubeOptions): SourceAdapter {
     platform: "youtube",
 
     async discover(language) {
-      const ids = new Set<string>();
-      for (const q of QUERIES[language]) {
+      const found = new Map<string, { lesson: boolean; topics: Topic[] }>();
+      for (const { q, topic } of SEARCHES[language]) {
         let pageToken: string | undefined;
         for (let p = 0; p < pages; p++) {
           const data = await call<{ items: { id: { videoId?: string } }[]; nextPageToken?: string }>("search", {
@@ -135,21 +174,35 @@ export function createYouTubeAdapter(opts: YouTubeOptions): SourceAdapter {
             maxResults: "50",
             ...(pageToken ? { pageToken } : {}),
           });
-          for (const item of data.items) if (item.id.videoId) ids.add(item.id.videoId);
+          for (const { id } of data.items) {
+            if (!id.videoId) continue;
+            const entry = found.get(id.videoId) ?? { lesson: false, topics: [] };
+            if (!topic) entry.lesson = true;
+            else if (!entry.topics.includes(topic)) entry.topics.push(topic);
+            found.set(id.videoId, entry);
+          }
           pageToken = data.nextPageToken;
           if (!pageToken) break;
         }
       }
 
-      const videos = await getVideos([...ids]);
+      const videos = await getVideos([...found.keys()]);
       const reasons: Record<string, number> = {};
-      const accepted: VideoCandidate[] = [];
+      const levels: Partial<Record<Level, number>> = {};
+      const accepted: DiscoveredVideo[] = [];
       for (const v of videos) {
-        const reason = rejectReason(v, language, allowUnknown);
-        if (reason) reasons[reason] = (reasons[reason] ?? 0) + 1;
-        else accepted.push(toCandidate(v, language));
+        const { lesson, topics } = found.get(v.id)!;
+        const level =
+          (lesson && lessonLevel(v.snippet.title, v.snippet.channelTitle, language)) || (topics.length ? "advanced" : null);
+        const reason = rejectReason(v, language, allowUnknown) ?? (level ? null : "not a lesson");
+        if (reason || !level) {
+          reasons[reason!] = (reasons[reason!] ?? 0) + 1;
+          continue;
+        }
+        levels[level] = (levels[level] ?? 0) + 1;
+        accepted.push({ ...toCandidate(v, language), level, topics });
       }
-      console.log(`[youtube:${language}] found ${ids.size}, accepted ${accepted.length}, rejected`, reasons);
+      console.log(`[youtube:${language}] found ${found.size}, accepted ${accepted.length}`, levels, "rejected", reasons);
       return accepted;
     },
 

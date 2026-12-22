@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadFeed, type FeedVideo } from "@/lib/feed";
 import { NEXT_CAPTION_MODE, type CaptionMode } from "@/lib/captions";
+import { NO_FILTERS, isFiltering, loadFilters, matches, saveFilters, type Filters } from "@/lib/filters";
 import { LANGUAGE_NAMES, type LanguagePair } from "@/lib/languages";
 import { STRINGS } from "@/lib/strings";
+import { FilterSheet } from "./FilterSheet";
 import { YouTubePlayer } from "./players/YouTubePlayer";
 
 /** Players are mounted only for the active video and its neighbours. */
@@ -20,6 +22,9 @@ type Status = "loading" | "ready" | "error";
 export function Feed({ pair }: { pair: LanguagePair }) {
   const t = STRINGS[pair.native];
   const [all, setAll] = useState<FeedVideo[]>([]);
+  // Only rendered in the browser (the page waits for the stored language), so storage is available.
+  const [filters, setFilters] = useState(loadFilters);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [status, setStatus] = useState<Status>("loading");
   const [active, setActive] = useState(0);
   const [muted, setMuted] = useState(true);
@@ -30,7 +35,8 @@ export function Feed({ pair }: { pair: LanguagePair }) {
   const [furthest, setFurthest] = useState(0);
   if (active > furthest) setFurthest(active);
   const shown = Math.ceil((furthest + 1 + EXTEND_AT) / BATCH) * BATCH;
-  const videos = all.slice(0, shown);
+  const matching = useMemo(() => all.filter((v) => matches(v, filters)), [all, filters]);
+  const videos = matching.slice(0, shown);
 
   const captionLanguage = captions === "off" ? null : pair[captions];
 
@@ -66,7 +72,16 @@ export function Feed({ pair }: { pair: LanguagePair }) {
     );
     root.querySelectorAll("[data-index]").forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [videos.length]);
+  }, [videos.length, filters]);
+
+  function applyFilters(next: Filters) {
+    saveFilters(next);
+    setFilters(next);
+    setFiltersOpen(false);
+    setActive(0);
+    setFurthest(0);
+    containerRef.current?.scrollTo({ top: 0, behavior: "instant" });
+  }
 
   const markUnavailable = useCallback((id: string) => {
     setUnavailable((s) => new Set(s).add(id));
@@ -85,6 +100,16 @@ export function Feed({ pair }: { pair: LanguagePair }) {
       </Centered>
     );
   }
+  if (videos.length === 0 && all.length > 0) {
+    return (
+      <Centered>
+        <p>{t.noMatches}</p>
+        <button className="mt-4 rounded-full bg-white px-5 py-2 text-black" onClick={() => applyFilters(NO_FILTERS)}>
+          {t.clearFilters}
+        </button>
+      </Centered>
+    );
+  }
   if (videos.length === 0) {
     return (
       <Centered>
@@ -95,55 +120,61 @@ export function Feed({ pair }: { pair: LanguagePair }) {
   }
 
   return (
-    <div
-      ref={containerRef}
-      className="mx-auto h-dvh w-full md:max-w-[calc((100dvh-5rem)*9/16)] snap-y snap-mandatory overflow-y-scroll overscroll-contain bg-black [scrollbar-width:none]"
-    >
-      {videos.map((video, i) => (
-        <section key={video.id} data-index={i} className="flex h-dvh snap-start snap-always flex-col">
-          <div className="relative min-h-0 flex-1">
-            {unavailable.has(video.id) ? (
-              <Centered className="h-full">{t.unavailable}</Centered>
-            ) : Math.abs(i - active) <= MOUNT_RADIUS ? (
-              <YouTubePlayer
-                externalId={video.externalId}
-                active={i === active}
-                muted={muted}
-                captions={captions}
-                target={pair.target}
-                native={pair.native}
-                onAutoplayBlocked={() => setMuted(true)}
-                onUnavailable={() => markUnavailable(video.id)}
-              />
-            ) : (
-              <Thumbnail video={video} />
-            )}
+    <>
+      <div
+        ref={containerRef}
+        className="mx-auto h-dvh w-full md:max-w-[calc((100dvh-5rem)*9/16)] snap-y snap-mandatory overflow-y-scroll overscroll-contain bg-black [scrollbar-width:none]"
+      >
+        {videos.map((video, i) => (
+          <section key={video.id} data-index={i} className="flex h-dvh snap-start snap-always flex-col">
+            <div className="relative min-h-0 flex-1">
+              {unavailable.has(video.id) ? (
+                <Centered className="h-full">{t.unavailable}</Centered>
+              ) : Math.abs(i - active) <= MOUNT_RADIUS ? (
+                <YouTubePlayer
+                  externalId={video.externalId}
+                  active={i === active && !filtersOpen}
+                  muted={muted}
+                  captions={captions}
+                  target={pair.target}
+                  native={pair.native}
+                  onAutoplayBlocked={() => setMuted(true)}
+                  onUnavailable={() => markUnavailable(video.id)}
+                />
+              ) : (
+                <Thumbnail video={video} />
+              )}
 
-            {i === active && !unavailable.has(video.id) && (
-              <>
-                {muted && (
-                  <button
-                    className="absolute left-1/2 top-[calc(1rem+env(safe-area-inset-top))] z-20 -translate-x-1/2 rounded-full bg-black/60 px-4 py-2 text-sm text-white"
-                    onClick={() => setMuted(false)}
-                  >
-                    🔇 {t.unmute}
-                  </button>
-                )}
-                <div className="absolute bottom-6 right-3 z-20 flex flex-col gap-3">
-                  <RoundButton label={muted ? t.unmute : t.mute} onClick={() => setMuted((m) => !m)}>
-                    {muted ? "🔇" : "🔊"}
-                  </RoundButton>
-                  <RoundButton
-                    label={`${t.captions}: ${captionLanguage ? LANGUAGE_NAMES[pair.native][captionLanguage] : t.off}`}
-                    pressed={captions !== "off"}
-                    onClick={() => setCaptions((c) => NEXT_CAPTION_MODE[c])}
-                  >
-                    <span className="text-xs font-bold leading-tight">
-                      CC
-                      {captionLanguage && <span className="block">{captionLanguage.toUpperCase()}</span>}
-                    </span>
-                  </RoundButton>
-                </div>
+              {i === active && !unavailable.has(video.id) && (
+                <>
+                  {muted && (
+                    <button
+                      className="absolute left-1/2 top-[calc(1rem+env(safe-area-inset-top))] z-20 -translate-x-1/2 rounded-full bg-black/60 px-4 py-2 text-sm text-white"
+                      onClick={() => setMuted(false)}
+                    >
+                      🔇 {t.unmute}
+                    </button>
+                  )}
+                  <div className="absolute bottom-6 right-3 z-20 flex flex-col gap-3">
+                    <RoundButton label={t.filters} pressed={isFiltering(filters)} onClick={() => setFiltersOpen(true)}>
+                      <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-white stroke-2" strokeLinecap="round" aria-hidden>
+                        <path d="M4 7h16M7 12h10M10 17h4" />
+                      </svg>
+                    </RoundButton>
+                    <RoundButton label={muted ? t.unmute : t.mute} onClick={() => setMuted((m) => !m)}>
+                      {muted ? "🔇" : "🔊"}
+                    </RoundButton>
+                    <RoundButton
+                      label={`${t.captions}: ${captionLanguage ? LANGUAGE_NAMES[pair.native][captionLanguage] : t.off}`}
+                      pressed={captions !== "off"}
+                      onClick={() => setCaptions((c) => NEXT_CAPTION_MODE[c])}
+                    >
+                      <span className="text-xs font-bold leading-tight">
+                        CC
+                        {captionLanguage && <span className="block">{captionLanguage.toUpperCase()}</span>}
+                      </span>
+                    </RoundButton>
+                  </div>
               </>
             )}
           </div>
@@ -172,8 +203,12 @@ export function Feed({ pair }: { pair: LanguagePair }) {
           </footer>
         </section>
       ))}
-      {shown >= all.length && <Centered className="h-40">{t.end}</Centered>}
+      {shown >= matching.length && <Centered className="h-40">{t.end}</Centered>}
     </div>
+    {filtersOpen && (
+      <FilterSheet t={t} videos={all} initial={filters} onApply={applyFilters} onClose={() => setFiltersOpen(false)} />
+    )}
+    </>
   );
 }
 

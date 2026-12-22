@@ -16,6 +16,7 @@ function published(id: string): FeedVideo {
   return {
     id: `youtube:${id}`, platform: "youtube", externalId: id, title: `old ${id}`, creatorName: null,
     creatorUrl: null, sourceUrl: "", thumbnailUrl: null, hasCaptions: false,
+    level: "beginner", topics: ["food"],
   };
 }
 
@@ -25,7 +26,7 @@ function adapter(found: string[], alive: string[]) {
     platform: "youtube",
     async discover() {
       calls.discover++;
-      return found.map((id) => candidate(id));
+      return found.map((id) => ({ ...candidate(id), level: "advanced" as const, topics: ["travel" as const] }));
     },
     async refresh(ids) {
       calls.refreshed.push(...ids);
@@ -48,6 +49,11 @@ test("updateLibrary merges new videos, refreshes known ones and drops dead ones"
   const res = await updateLibrary(source, "es", ["both", "kept", "dead"].map(published), true);
   assert.deepEqual(res.videos.map((v) => v.externalId), ["new", "both", "kept"]);
   assert.equal(res.videos[2].title, "fresh kept");
+  assert.deepEqual(res.videos.map((v) => [v.level, v.topics]), [
+    ["advanced", ["travel"]],
+    ["beginner", ["food", "travel"]], // keeps its level, gains a topic
+    ["beginner", ["food"]],
+  ]);
   assert.deepEqual(calls.refreshed, ["kept", "dead"]); // "both" was just fetched
   assert.equal(res.added, 1);
   assert.equal(res.removed, 1);
