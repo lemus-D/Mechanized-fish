@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadFeed, type FeedVideo } from "@/lib/feed";
-import type { LanguagePair } from "@/lib/languages";
+import { NEXT_CAPTION_MODE, type CaptionMode } from "@/lib/captions";
+import { LANGUAGE_NAMES, type LanguagePair } from "@/lib/languages";
 import { STRINGS } from "@/lib/strings";
 import { YouTubePlayer } from "./players/YouTubePlayer";
 
@@ -22,7 +23,7 @@ export function Feed({ pair }: { pair: LanguagePair }) {
   const [status, setStatus] = useState<Status>("loading");
   const [active, setActive] = useState(0);
   const [muted, setMuted] = useState(true);
-  const [captions, setCaptions] = useState(false);
+  const [captions, setCaptions] = useState<CaptionMode>("off");
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
 
   // Grows as the viewer scrolls; `active` only moves back within what's already shown.
@@ -30,6 +31,8 @@ export function Feed({ pair }: { pair: LanguagePair }) {
   if (active > furthest) setFurthest(active);
   const shown = Math.ceil((furthest + 1 + EXTEND_AT) / BATCH) * BATCH;
   const videos = all.slice(0, shown);
+
+  const captionLanguage = captions === "off" ? null : pair[captions];
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -131,11 +134,14 @@ export function Feed({ pair }: { pair: LanguagePair }) {
                     {muted ? "🔇" : "🔊"}
                   </RoundButton>
                   <RoundButton
-                    label={captions ? t.captionsOn : t.captionsOff}
-                    pressed={captions}
-                    onClick={() => setCaptions((c) => !c)}
+                    label={`${t.captions}: ${captionLanguage ? LANGUAGE_NAMES[pair.native][captionLanguage] : t.off}`}
+                    pressed={captions !== "off"}
+                    onClick={() => setCaptions((c) => NEXT_CAPTION_MODE[c])}
                   >
-                    <span className="text-xs font-bold">CC</span>
+                    <span className="text-xs font-bold leading-tight">
+                      CC
+                      {captionLanguage && <span className="block">{captionLanguage.toUpperCase()}</span>}
+                    </span>
                   </RoundButton>
                 </div>
               </>

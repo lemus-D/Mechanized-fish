@@ -1,7 +1,7 @@
 # Mechanized-fish
 TikTok for learning a language.
 
-A mobile-first web app with a vertical swipe feed of short videos in the language you're learning. English speakers watch Spanish; Spanish speakers watch English. Captions in the target language can be toggled on or off.
+A mobile-first web app with a vertical swipe feed of short videos in the language you're learning. English speakers watch Spanish; Spanish speakers watch English. Captions can be off, in the target language, or translated into your own.
 
 Videos are compiled from public platforms, never downloaded or re-hosted. We store each video's ID and metadata and play it through the platform's official embedded player. Only YouTube Shorts are supported for now.
 
@@ -72,6 +72,7 @@ npm test
 
 ## Known limitations
 
+- Translated captions are YouTube's machine translation unless the creator uploaded that language. Videos with no captions at all, not even auto-generated ones, show none.
 - The runtime captions toggle uses the player's `captions` module, which works but isn't in YouTube's documented API. If YouTube changes it, captions fall back to the `cc_load_policy` set when each player is created.
 - Browsers block unmuted autoplay until the user interacts, so the feed starts muted, with a "Tap for sound" button.
 - No accounts yet. The language choice is stored in `localStorage`.
