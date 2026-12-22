@@ -1,4 +1,3 @@
-import { getPool } from "@/lib/db";
 import type { Language } from "@/lib/languages";
 import type { Platform } from "@/lib/sources/types";
 
@@ -14,37 +13,25 @@ export interface FeedVideo {
   hasCaptions: boolean;
 }
 
-export interface FeedPage {
+/** Contents of public/data/<language>.json, written by the ingest script. */
+export interface FeedFile {
+  generatedAt: string;
   videos: FeedVideo[];
-  nextOffset: number | null;
 }
 
-/**
- * A shuffled feed that pages without repeats: each session picks a seed and
- * videos are ordered by hash(id + seed).
- */
-export async function getFeedPage(language: Language, seed: string, offset: number, limit: number): Promise<FeedPage> {
-  const { rows } = await getPool().query(
-    `SELECT id::text, platform, external_id, title, creator_name, creator_url, source_url, thumbnail_url, has_captions
-     FROM videos
-     WHERE language = $1 AND is_active
-     ORDER BY md5(id::text || $2), id
-     OFFSET $3 LIMIT $4`,
-    [language, seed, offset, limit + 1],
-  );
-  const hasMore = rows.length > limit;
-  return {
-    videos: rows.slice(0, limit).map((r) => ({
-      id: r.id,
-      platform: r.platform,
-      externalId: r.external_id,
-      title: r.title,
-      creatorName: r.creator_name,
-      creatorUrl: r.creator_url,
-      sourceUrl: r.source_url,
-      thumbnailUrl: r.thumbnail_url,
-      hasCaptions: r.has_captions,
-    })),
-    nextOffset: hasMore ? offset + limit : null,
-  };
+/** Fisher-Yates shuffle into a new array. */
+export function shuffle<T>(items: readonly T[], random: () => number = Math.random): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Every video in the language, in a fresh random order. */
+export async function loadFeed(language: Language): Promise<FeedVideo[]> {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/data/${language}.json`);
+  if (!res.ok) throw new Error(`feed data: ${res.status}`);
+  return shuffle(((await res.json()) as FeedFile).videos);
 }

@@ -10,6 +10,7 @@ const geistSans = Geist({
 export const metadata: Metadata = {
   title: "Mechanized Fish",
   description: "Learn Spanish or English by scrolling short videos.",
+  appleWebApp: { capable: true, title: "Mech Fish", statusBarStyle: "black" },
 };
 
 export const viewport: Viewport = {

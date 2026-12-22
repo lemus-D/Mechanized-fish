@@ -7,28 +7,40 @@ Videos are compiled from public platforms, never downloaded or re-hosted. We sto
 
 ## Stack
 
-- Next.js (App Router) + Tailwind
-- Postgres via `pg`
+- Next.js (App Router, static export) + Tailwind, hosted on GitHub Pages
 - YouTube Data API v3 for discovery, YouTube IFrame Player API for playback
+- No server or database: the video library is one JSON file per language, built by GitHub Actions
 
 ## Setup
 
 ```bash
 npm install
-cp .env.example .env          # set DATABASE_URL and YOUTUBE_API_KEY
-npm run db:migrate            # create tables
-npm run ingest                # fetch Spanish + English Shorts into the DB
+cp .env.example .env          # set YOUTUBE_API_KEY
+npm run ingest                # fetch Spanish + English Shorts into public/data
 npm run dev                   # http://localhost:3000
 ```
 
 To get a YouTube API key: Google Cloud console → enable "YouTube Data API v3" → Credentials → API key. Restrict it to that API.
 
+## Deployment
+
+`.github/workflows/deploy.yml` tests, ingests, builds and deploys the site to GitHub Pages:
+
+- **Daily, or when run by hand:** searches for new videos and re-checks the published ones.
+- **On push to `main`:** only re-checks the published videos, to save API quota.
+
+The published site holds the library: each run reads the current JSON files from it, so nothing is committed to the repo. If a run fails, the previous site stays up.
+
+One-time setup: set Settings → Pages → Source to "GitHub Actions", and add `YOUTUBE_API_KEY` as a repository secret.
+
+GitHub turns off scheduled workflows in public repos after 60 days without repo activity. If that happens, re-enable the workflow in the Actions tab.
+
 ## Ingest
 
 ```bash
-npm run ingest                          # discover new videos for all languages, refresh stale ones
+npm run ingest                          # discover new videos for all languages, re-check known ones
 npm run ingest -- --lang es             # one language
-npm run ingest -- --refresh-only        # only re-check stored videos
+npm run ingest -- --refresh-only        # only re-check known videos
 npm run ingest -- --allow-unknown-language
 ```
 
@@ -36,16 +48,17 @@ A video is accepted when it's public, embeddable, ≤ 3 minutes, vertical, and Y
 
 Quota: each search costs 100 units against the default 10,000/day. One full run uses about 2,000 units (10 queries × 2 languages). Search terms are in `src/lib/sources/youtube.ts`.
 
-Stored metadata is re-checked after 25 days, since YouTube's API policies limit how long API data can be kept without a refresh. Videos that were deleted or made private, or that can no longer be embedded, are deactivated. Run ingest on a schedule, e.g. daily cron.
+Every known video is re-checked on each run, since YouTube's API policies limit how long API data can be kept without a refresh. Videos that were deleted or made private, or that can no longer be embedded, are dropped. Each language is capped at 2,000 videos.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `db/schema.sql` | `videos` table (platform-agnostic) |
 | `src/lib/sources/` | One adapter per platform (`SourceAdapter` in `types.ts`) |
-| `scripts/ingest.ts` | Runs adapters, upserts, refreshes |
-| `src/app/api/feed/route.ts` | Shuffled, paginated feed per language |
+| `scripts/ingest.ts` | Runs adapters and writes `public/data/<language>.json` |
+| `src/lib/library.ts` | Merges new videos with known ones |
+| `src/lib/feed.ts` | Loads and shuffles the feed in the browser |
+| `.github/workflows/deploy.yml` | Daily ingest and Pages deployment |
 | `src/components/Feed.tsx` | Swipe feed, mute/captions controls |
 | `src/components/players/` | One player component per platform |
 
@@ -54,7 +67,7 @@ Adding TikTok/Instagram later means writing a new adapter and player component a
 ## Tests
 
 ```bash
-npm test          # unit tests; the feed DB tests run when DATABASE_URL is set
+npm test
 ```
 
 ## Known limitations
