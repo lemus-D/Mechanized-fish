@@ -3,7 +3,7 @@
  *
  *   npm run ingest                       # discover new videos and re-check known ones
  *   npm run ingest -- --lang es          # one language
- *   npm run ingest -- --refresh-only     # only re-check known videos (searches only if there are none)
+ *   npm run ingest -- --refresh-only     # only re-check known videos (searches only if none have topics)
  *   npm run ingest -- --previous <url>   # read known videos from a published site's data folder
  *   npm run ingest -- --allow-unknown-language
  */
@@ -60,7 +60,8 @@ async function main() {
   mkdirSync(DATA_DIR, { recursive: true });
   for (const lang of args.langs) {
     const previous = await loadPrevious(lang, args.previous);
-    const discover = !args.refreshOnly || previous.length === 0;
+    // Search anyway when nothing is published yet, or it was published before topics existed.
+    const discover = !args.refreshOnly || !previous.some((v) => v.topics?.length);
     const { videos, added, removed } = await updateLibrary(adapter, lang, previous, discover);
     if (videos.length === 0) throw new Error(`No ${lang} videos; refusing to write an empty feed`);
     const data: FeedFile = { generatedAt: new Date().toISOString(), videos };

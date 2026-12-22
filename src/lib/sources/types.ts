@@ -1,4 +1,6 @@
 import type { Language } from "@/lib/languages";
+import type { Level } from "@/lib/levels";
+import type { Topic } from "@/lib/topics";
 
 export type Platform = "youtube";
 
@@ -17,6 +19,12 @@ export interface VideoCandidate {
   publishedAt: string | null;
 }
 
+/** A newly found video, classified by how it was found. */
+export interface DiscoveredVideo extends VideoCandidate {
+  level: Level;
+  topics: Topic[];
+}
+
 /**
  * One adapter per platform. Adding TikTok or Instagram later means writing
  * another adapter plus a matching player component; the feed is unchanged.
@@ -24,7 +32,7 @@ export interface VideoCandidate {
 export interface SourceAdapter {
   platform: Platform;
   /** Find new short-form videos spoken in `language`. */
-  discover(language: Language): Promise<VideoCandidate[]>;
+  discover(language: Language): Promise<DiscoveredVideo[]>;
   /**
    * Re-check stored videos. Returns fresh metadata per ID, or null when the
    * video is gone or no longer eligible (private, not embeddable, ...).
