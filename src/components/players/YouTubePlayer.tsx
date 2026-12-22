@@ -3,20 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { pickTrack, type CaptionMode, type CaptionTrack } from "@/lib/captions";
 import type { Language } from "@/lib/languages";
+import { PauseLayer, useUserPause } from "./PauseLayer";
+import type { PlayerProps } from "./types";
 import { loadYouTubeApi, PlayerState, type YTPlayer } from "./youtube-api";
-
-export interface PlayerProps {
-  externalId: string;
-  /** Whether this video is the one on screen (more than half visible). */
-  active: boolean;
-  muted: boolean;
-  captions: CaptionMode;
-  target: Language;
-  native: Language;
-  /** Unmuted autoplay was refused by the browser; the player fell back to muted. */
-  onAutoplayBlocked: () => void;
-  onUnavailable: () => void;
-}
 
 /** What to ask the player's captions module for. An empty track hides captions. */
 function wantedTrack(player: YTPlayer, mode: CaptionMode, target: Language, native: Language): CaptionTrack | object {
@@ -34,7 +23,7 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
   const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const [ready, setReady] = useState(false);
-  const [userPaused, setUserPaused] = useState(false);
+  const [userPaused, togglePause] = useUserPause(active);
 
   /** The last track requested, as JSON; null until this video's captions module has loaded. */
   const requestedTrack = useRef<string | null>(null);
@@ -132,13 +121,6 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
     return () => clearTimeout(check);
   }, [ready, active, userPaused, muted]);
 
-  // Swiping away clears a manual pause, so the video plays when swiped back to.
-  const [wasActive, setWasActive] = useState(active);
-  if (wasActive !== active) {
-    setWasActive(active);
-    if (!active) setUserPaused(false);
-  }
-
   useEffect(() => {
     const player = playerRef.current;
     if (!ready || !player) return;
@@ -158,21 +140,7 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
   return (
     <div className="relative h-full w-full bg-black">
       <div ref={hostRef} className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full" />
-      {/* Transparent tap layer: tap toggles pause; vertical swipes scroll the feed. */}
-      <button
-        type="button"
-        aria-label={userPaused ? "Play" : "Pause"}
-        className="absolute inset-0 z-10 cursor-pointer"
-        onClick={() => setUserPaused((p) => !p)}
-      >
-        {userPaused && (
-          <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/50 p-5">
-            <svg viewBox="0 0 24 24" className="h-10 w-10 fill-white" aria-hidden>
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          </span>
-        )}
-      </button>
+      <PauseLayer paused={userPaused} onToggle={togglePause} />
     </div>
   );
 }

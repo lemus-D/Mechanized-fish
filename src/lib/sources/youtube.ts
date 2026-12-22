@@ -1,5 +1,6 @@
+import { followedChannels, type Channel } from "@/lib/channels";
 import type { Language } from "@/lib/languages";
-import { lessonLevel, type Level } from "@/lib/levels";
+import { lessonLevel, statedLevel, type Level } from "@/lib/levels";
 import type { Topic } from "@/lib/topics";
 import type { DiscoveredVideo, SourceAdapter, VideoCandidate } from "./types";
 
@@ -52,6 +53,11 @@ const SEARCHES: Record<Language, { q: string; topic?: Topic }[]> = {
   ],
 };
 
+/** Newest uploads to read per channel, 50 per page. Long videos count too, so many may be filtered out. */
+const UPLOAD_PAGES = 2;
+/** Newest videos to take per channel each run, so one busy channel can't fill the feed. */
+const MAX_PER_CHANNEL = 30;
+
 const REGION: Record<Language, string> = { es: "MX", en: "US" };
 
 interface YouTubeVideo {
@@ -78,6 +84,14 @@ export interface YouTubeOptions {
   /** Search pages per query (50 results each). */
   pagesPerQuery?: number;
   fetchImpl?: typeof fetch;
+  /** Defaults to the channels in src/data/channels.json. */
+  channels?: (language: Language) => Channel[];
+}
+
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
 export function parseIsoDuration(iso: string): number | null {
@@ -135,7 +149,7 @@ export function createYouTubeAdapter(opts: YouTubeOptions): SourceAdapter {
     const res = await doFetch(url, { headers: { "X-Goog-Api-Key": opts.apiKey } });
     if (!res.ok) {
       const body = await res.text();
-      throw new Error(`YouTube API ${path} failed: ${res.status} ${body.slice(0, 500)}`);
+      throw new ApiError(`YouTube API ${path} failed: ${res.status} ${body.slice(0, 500)}`, res.status);
     }
     return (await res.json()) as T;
   }
@@ -154,8 +168,50 @@ export function createYouTubeAdapter(opts: YouTubeOptions): SourceAdapter {
     return out;
   }
 
+  /** IDs of a channel's newest uploads. Costs 1 quota unit per page, against 100 for a search. */
+  async function getUploads(channel: Channel): Promise<string[]> {
+    const ids: string[] = [];
+    let pageToken: string | undefined;
+    for (let p = 0; p < UPLOAD_PAGES; p++) {
+      const data = await call<{ items: { contentDetails: { videoId: string } }[]; nextPageToken?: string }>("playlistItems", {
+        part: "contentDetails",
+        // Every channel has a playlist of its uploads, with the channel's ID but starting "UU".
+        playlistId: `UU${channel.id.slice(2)}`,
+        maxResults: "50",
+        ...(pageToken ? { pageToken } : {}),
+      });
+      ids.push(...data.items.map((i) => i.contentDetails.videoId));
+      pageToken = data.nextPageToken;
+      if (!pageToken) break;
+    }
+    return ids;
+  }
+
   return {
     platform: "youtube",
+
+    async follow(language) {
+      const accepted: DiscoveredVideo[] = [];
+      for (const channel of (opts.channels ?? followedChannels)(language)) {
+        let ids: string[];
+        try {
+          ids = await getUploads(channel);
+        } catch (err) {
+          // A closed channel shouldn't stop the run. Anything else, such as no quota left, should.
+          if (!(err instanceof ApiError) || err.status !== 404) throw err;
+          console.warn(`[youtube:${language}] @${channel.handle} is gone; remove it from src/data/channels.json`);
+          continue;
+        }
+        // The channel was picked for its language, so only skip videos that say they're in another one.
+        const videos = (await getVideos(ids)).filter((v) => rejectReason(v, language, true) === null).slice(0, MAX_PER_CHANNEL);
+        for (const v of videos) {
+          const level = channel.level === "advanced" ? "advanced" : (statedLevel(v.snippet.title) ?? channel.level);
+          accepted.push({ ...toCandidate(v, language), level, topics: channel.topics });
+        }
+        console.log(`[youtube:${language}] @${channel.handle}: ${videos.length} of ${ids.length} uploads`);
+      }
+      return accepted;
+    },
 
     async discover(language) {
       const found = new Map<string, { lesson: boolean; topics: Topic[] }>();

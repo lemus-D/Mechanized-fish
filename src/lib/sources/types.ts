@@ -2,7 +2,7 @@ import type { Language } from "@/lib/languages";
 import type { Level } from "@/lib/levels";
 import type { Topic } from "@/lib/topics";
 
-export type Platform = "youtube";
+export type Platform = "youtube" | "tiktok" | "instagram";
 
 /** A video as found at its source, ready to be stored. */
 export interface VideoCandidate {
@@ -26,13 +26,15 @@ export interface DiscoveredVideo extends VideoCandidate {
 }
 
 /**
- * One adapter per platform. Adding TikTok or Instagram later means writing
- * another adapter plus a matching player component; the feed is unchanged.
+ * A platform the ingest script can search. TikTok and Instagram don't offer
+ * search to sites like this one, so their videos come from `curated.ts` instead.
  */
 export interface SourceAdapter {
   platform: Platform;
   /** Find new short-form videos spoken in `language`. */
   discover(language: Language): Promise<DiscoveredVideo[]>;
+  /** Newest videos from the hand-picked channels in `language`. */
+  follow(language: Language): Promise<DiscoveredVideo[]>;
   /**
    * Re-check stored videos. Returns fresh metadata per ID, or null when the
    * video is gone or no longer eligible (private, not embeddable, ...).
