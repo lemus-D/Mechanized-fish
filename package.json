@@ -5,23 +5,19 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint",
-    "db:migrate": "node --env-file-if-exists=.env --import tsx scripts/migrate.ts",
     "ingest": "NODE_USE_ENV_PROXY=1 node --env-file-if-exists=.env --import tsx scripts/ingest.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --env-file-if-exists=.env --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",
-    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
-    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",

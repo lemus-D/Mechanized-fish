@@ -2,64 +2,52 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { FeedPage, FeedVideo } from "@/lib/feed";
+import { loadFeed, type FeedVideo } from "@/lib/feed";
 import type { LanguagePair } from "@/lib/languages";
 import { STRINGS } from "@/lib/strings";
 import { YouTubePlayer } from "./players/YouTubePlayer";
 
 /** Players are mounted only for the active video and its neighbours. */
 const MOUNT_RADIUS = 1;
-/** Fetch the next page when this close to the end. */
-const PREFETCH_AT = 3;
+/** Sections are added to the page in batches of this size. */
+const BATCH = 10;
+/** Add the next batch when this close to the end. */
+const EXTEND_AT = 3;
 
 type Status = "loading" | "ready" | "error";
 
-function newSeed() {
-  return Math.random().toString(36).slice(2, 12) || "seed";
-}
-
 export function Feed({ pair }: { pair: LanguagePair }) {
   const t = STRINGS[pair.native];
-  const [videos, setVideos] = useState<FeedVideo[]>([]);
-  const [nextOffset, setNextOffset] = useState<number | null>(0);
+  const [all, setAll] = useState<FeedVideo[]>([]);
   const [status, setStatus] = useState<Status>("loading");
   const [active, setActive] = useState(0);
   const [muted, setMuted] = useState(true);
   const [captions, setCaptions] = useState(false);
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
 
-  const seed = useRef<string | null>(null);
-  const inFlight = useRef(false);
+  // Grows as the viewer scrolls; `active` only moves back within what's already shown.
+  const [furthest, setFurthest] = useState(0);
+  if (active > furthest) setFurthest(active);
+  const shown = Math.ceil((furthest + 1 + EXTEND_AT) / BATCH) * BATCH;
+  const videos = all.slice(0, shown);
+
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const loadMore = useCallback(async () => {
-    if (inFlight.current || nextOffset === null) return;
-    inFlight.current = true;
-    seed.current ??= newSeed();
-    try {
-      const qs = new URLSearchParams({ lang: pair.target, seed: seed.current, offset: String(nextOffset) });
-      const res = await fetch(`/api/feed?${qs}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const page = (await res.json()) as FeedPage;
-      setVideos((v) => [...v, ...page.videos]);
-      setNextOffset(page.nextOffset);
-      setStatus("ready");
-    } catch {
-      setStatus("error");
-    } finally {
-      inFlight.current = false;
-    }
-  }, [nextOffset, pair.target]);
-
-  // First page.
   useEffect(() => {
-    if (videos.length === 0 && status === "loading") void loadMore();
-  }, [videos.length, status, loadMore]);
-
-  // Next pages.
-  useEffect(() => {
-    if (status === "ready" && videos.length > 0 && active >= videos.length - PREFETCH_AT) void loadMore();
-  }, [active, videos.length, status, loadMore]);
+    if (status !== "loading") return;
+    let cancelled = false;
+    loadFeed(pair.target).then(
+      (loaded) => {
+        if (cancelled) return;
+        setAll(loaded);
+        setStatus("ready");
+      },
+      () => !cancelled && setStatus("error"),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [status, pair.target]);
 
   // Track which video is more than half on screen.
   useEffect(() => {
@@ -81,10 +69,10 @@ export function Feed({ pair }: { pair: LanguagePair }) {
     setUnavailable((s) => new Set(s).add(id));
   }, []);
 
-  if (status === "loading" && videos.length === 0) {
+  if (status === "loading") {
     return <Centered>{t.loading}</Centered>;
   }
-  if (status === "error" && videos.length === 0) {
+  if (status === "error") {
     return (
       <Centered>
         <p>{t.error}</p>
@@ -132,7 +120,7 @@ export function Feed({ pair }: { pair: LanguagePair }) {
               <>
                 {muted && (
                   <button
-                    className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-black/60 px-4 py-2 text-sm text-white"
+                    className="absolute left-1/2 top-[calc(1rem+env(safe-area-inset-top))] z-20 -translate-x-1/2 rounded-full bg-black/60 px-4 py-2 text-sm text-white"
                     onClick={() => setMuted(false)}
                   >
                     🔇 {t.unmute}
@@ -155,7 +143,7 @@ export function Feed({ pair }: { pair: LanguagePair }) {
           </div>
 
           {/* Attribution sits below the player, outside YouTube's UI. */}
-          <footer className="flex h-20 shrink-0 items-center gap-3 px-3 text-white">
+          <footer className="flex h-[calc(5rem+env(safe-area-inset-bottom))] shrink-0 items-center gap-3 px-3 pb-[env(safe-area-inset-bottom)] text-white">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{video.title}</p>
               <p className="truncate text-xs text-white/70">
@@ -178,7 +166,7 @@ export function Feed({ pair }: { pair: LanguagePair }) {
           </footer>
         </section>
       ))}
-      {nextOffset === null && <Centered className="h-40">{t.end}</Centered>}
+      {shown >= all.length && <Centered className="h-40">{t.end}</Centered>}
     </div>
   );
 }

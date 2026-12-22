@@ -14,7 +14,7 @@ export const STRINGS = {
     changeLanguage: "Change language",
     watchOn: "Watch on YouTube",
     loading: "Loading…",
-    empty: "No videos yet. Run the ingest script to add some.",
+    empty: "No videos yet.",
     error: "Couldn't load videos.",
     retry: "Try again",
     unavailable: "This video can't be played here.",

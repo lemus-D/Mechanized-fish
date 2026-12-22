@@ -1,53 +1,61 @@
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { getPool } from "@/lib/db";
-import { getFeedPage } from "@/lib/feed";
+import { shuffle, type FeedVideo } from "@/lib/feed";
+import { updateLibrary } from "@/lib/library";
+import type { SourceAdapter, VideoCandidate } from "@/lib/sources/types";
 
-const skip = !process.env.DATABASE_URL && "DATABASE_URL not set";
-
-before(async () => {
-  if (skip) return;
-  const pool = getPool();
-  await pool.query(readFileSync("db/schema.sql", "utf8"));
-  await pool.query("DELETE FROM videos WHERE platform = 'test'");
-  for (let i = 0; i < 25; i++) {
-    await pool.query(
-      `INSERT INTO videos (platform, external_id, language, title, source_url, is_active)
-       VALUES ('test', $1, $2, $3, 'https://example.com', $4)`,
-      [`t${i}`, i % 5 === 0 ? "en" : "es", `Video ${i}`, i !== 3],
-    );
-  }
-});
-
-after(async () => {
-  if (skip) return;
-  await getPool().query("DELETE FROM videos WHERE platform = 'test'");
-  await getPool().end();
-});
-
-async function allPages(seed: string) {
-  const ids: string[] = [];
-  let offset: number | null = 0;
-  while (offset !== null) {
-    const page = await getFeedPage("es", seed, offset, 7);
-    ids.push(...page.videos.filter((v) => v.platform === ("test" as never)).map((v) => v.externalId));
-    offset = page.nextOffset;
-  }
-  return ids;
+function candidate(id: string, title = id): VideoCandidate {
+  return {
+    platform: "youtube", externalId: id, language: "es", title, creatorName: null, creatorUrl: null,
+    sourceUrl: `https://www.youtube.com/shorts/${id}`, thumbnailUrl: null, durationSeconds: 30,
+    hasCaptions: false, publishedAt: null,
+  };
 }
 
-test("feed pages through every active video in the language exactly once", { skip }, async () => {
-  const ids = await allPages("seedA");
-  assert.equal(ids.length, 19); // 20 Spanish rows, one inactive
-  assert.equal(new Set(ids).size, ids.length);
-  assert.ok(!ids.includes("t3"));
-  assert.ok(!ids.includes("t0"));
+function published(id: string): FeedVideo {
+  return {
+    id: `youtube:${id}`, platform: "youtube", externalId: id, title: `old ${id}`, creatorName: null,
+    creatorUrl: null, sourceUrl: "", thumbnailUrl: null, hasCaptions: false,
+  };
+}
+
+function adapter(found: string[], alive: string[]) {
+  const calls = { discover: 0, refreshed: [] as string[] };
+  const source: SourceAdapter = {
+    platform: "youtube",
+    async discover() {
+      calls.discover++;
+      return found.map((id) => candidate(id));
+    },
+    async refresh(ids) {
+      calls.refreshed.push(...ids);
+      return new Map(ids.map((id) => [id, alive.includes(id) ? candidate(id, `fresh ${id}`) : null]));
+    },
+  };
+  return { source, calls };
+}
+
+test("shuffle keeps every item exactly once and doesn't modify its input", () => {
+  const input = Array.from({ length: 50 }, (_, i) => i);
+  const out = shuffle(input);
+  assert.deepEqual([...out].sort((a, b) => a - b), input);
+  assert.equal(input[0], 0);
+  assert.notDeepEqual(shuffle(input, () => 0), input);
 });
 
-test("different seeds shuffle differently", { skip }, async () => {
-  const a = await allPages("seedA");
-  const b = await allPages("seedB");
-  assert.notDeepEqual(a, b);
-  assert.deepEqual([...a].sort(), [...b].sort());
+test("updateLibrary merges new videos, refreshes known ones and drops dead ones", async () => {
+  const { source, calls } = adapter(["new", "both"], ["kept"]);
+  const res = await updateLibrary(source, "es", ["both", "kept", "dead"].map(published), true);
+  assert.deepEqual(res.videos.map((v) => v.externalId), ["new", "both", "kept"]);
+  assert.equal(res.videos[2].title, "fresh kept");
+  assert.deepEqual(calls.refreshed, ["kept", "dead"]); // "both" was just fetched
+  assert.equal(res.added, 1);
+  assert.equal(res.removed, 1);
+});
+
+test("updateLibrary without discovery only re-checks known videos", async () => {
+  const { source, calls } = adapter(["new"], ["kept"]);
+  const res = await updateLibrary(source, "es", [published("kept")], false);
+  assert.equal(calls.discover, 0);
+  assert.deepEqual(res.videos.map((v) => v.externalId), ["kept"]);
 });
