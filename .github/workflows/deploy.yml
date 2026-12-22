@@ -31,7 +31,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      # Searching costs ~3,200 quota units, so code pushes only re-check the published videos.
+      # Searching costs ~3,200 quota units, so code pushes skip it. They still read the followed
+      # channels and re-check the published videos, which costs a few hundred.
       - name: Ingest videos
         run: npm run ingest -- --previous "$SITE_URL/data" $MODE
         env:

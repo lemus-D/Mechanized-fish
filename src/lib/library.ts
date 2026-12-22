@@ -33,6 +33,7 @@ export interface LibraryUpdate {
  * Combines newly discovered videos with the previously published ones.
  * Everything published is re-checked on each run, so metadata is never stale
  * and videos that were deleted or can no longer be embedded drop out.
+ * Followed channels are read every time, since that costs little. Searching is optional.
  */
 export async function updateLibrary(
   adapter: SourceAdapter,
@@ -40,7 +41,10 @@ export async function updateLibrary(
   previous: FeedVideo[],
   discover: boolean,
 ): Promise<LibraryUpdate> {
-  const found = discover ? await adapter.discover(language) : [];
+  const followed = await adapter.follow(language);
+  const followedIds = new Set(followed.map((v) => v.externalId));
+  const searched = discover ? await adapter.discover(language) : [];
+  const found = [...followed, ...searched.filter((v) => !followedIds.has(v.externalId))];
   const foundIds = new Set(found.map((v) => v.externalId));
   const mine = previous.filter((v) => v.platform === adapter.platform);
   const recheck = mine.map((v) => v.externalId).filter((id) => !foundIds.has(id));
@@ -51,6 +55,8 @@ export async function updateLibrary(
   const known = new Map(mine.map((v) => [v.externalId, { level: v.level ?? "advanced", topics: v.topics ?? [] }]));
   const merged = [
     ...found.map((v) => {
+      // A followed channel's level and topics were set by hand, so they replace what a search guessed.
+      if (followedIds.has(v.externalId)) return toFeedVideo(v, v.level, v.topics);
       const old = known.get(v.externalId);
       // A lesson stays a lesson even if today only a topic search found it.
       const level = v.level === "advanced" && old ? old.level : v.level;

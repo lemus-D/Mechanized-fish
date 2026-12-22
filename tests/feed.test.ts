@@ -24,6 +24,9 @@ function adapter(found: string[], alive: string[]) {
   const calls = { discover: 0, refreshed: [] as string[] };
   const source: SourceAdapter = {
     platform: "youtube",
+    async follow() {
+      return [];
+    },
     async discover() {
       calls.discover++;
       return found.map((id) => ({ ...candidate(id), level: "advanced" as const, topics: ["travel" as const] }));

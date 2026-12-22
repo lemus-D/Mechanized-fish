@@ -16,6 +16,13 @@ const LESSON: Record<Language, RegExp> = {
 const LESSON_WORDS =
   /\b(learn\w*|aprend\w*|listening|speaking|conversations?|conversacion(es)?|vocabular(y|io)|practice|practica\w*|phrases?|frases?|expresion(es)?|expressions?|grammar|gramatica|pronunci\w*|verbos?|verbs?|palabras?|words?|como se dice|como decir|how to say|comprehensible|stor(y|ies)|historias?|cuentos?|dele)\b/;
 
+/** The level a lesson's title states, or null if it doesn't say. */
+export function statedLevel(title: string): Level | null {
+  const t = normalize(title);
+  if (INTERMEDIATE.test(t)) return "intermediate";
+  return BEGINNER.test(t) ? "beginner" : null;
+}
+
 /** A title in another script means the lesson is taught in a third language, e.g. Hindi. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 

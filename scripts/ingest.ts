@@ -1,9 +1,9 @@
 /**
  * Compiles videos into public/data/<language>.json, which the site loads directly.
  *
- *   npm run ingest                       # discover new videos and re-check known ones
+ *   npm run ingest                       # search, read followed channels, and re-check known videos
  *   npm run ingest -- --lang es          # one language
- *   npm run ingest -- --refresh-only     # only re-check known videos (searches only if none have topics)
+ *   npm run ingest -- --refresh-only     # don't search (unless no known video has topics)
  *   npm run ingest -- --previous <url>   # read known videos from a published site's data folder
  *   npm run ingest -- --allow-unknown-language
  */
