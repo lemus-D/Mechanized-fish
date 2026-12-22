@@ -9,7 +9,6 @@ export interface YTPlayer {
   unMute(): void;
   getPlayerState(): number;
   loadModule(name: string): void;
-  unloadModule(name: string): void;
   getOption(module: string, option: string): unknown;
   setOption(module: string, option: string, value: unknown): void;
   destroy(): void;

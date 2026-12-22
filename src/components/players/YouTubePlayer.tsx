@@ -18,9 +18,11 @@ export interface PlayerProps {
   onUnavailable: () => void;
 }
 
-function showCaptions(player: YTPlayer, mode: Exclude<CaptionMode, "off">, target: Language, native: Language) {
+/** What to ask the player's captions module for. An empty track hides captions. */
+function wantedTrack(player: YTPlayer, mode: CaptionMode, target: Language, native: Language): CaptionTrack | object {
+  if (mode === "off") return {};
   const tracks = player.getOption("captions", "tracklist");
-  player.setOption("captions", "track", pickTrack(mode, target, native, Array.isArray(tracks) ? (tracks as CaptionTrack[]) : []));
+  return pickTrack(mode, target, native, Array.isArray(tracks) ? (tracks as CaptionTrack[]) : []);
 }
 
 /**
@@ -33,6 +35,21 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
   const playerRef = useRef<YTPlayer | null>(null);
   const [ready, setReady] = useState(false);
   const [userPaused, setUserPaused] = useState(false);
+
+  /** The last track requested, as JSON; null until this video's captions module has loaded. */
+  const requestedTrack = useRef<string | null>(null);
+
+  // Every request makes the player download the captions again, and YouTube
+  // limits how often it will translate them, so never ask for the same track twice.
+  function requestCaptions(player: YTPlayer, mode: CaptionMode, target: Language, native: Language) {
+    const track = wantedTrack(player, mode, target, native);
+    const key = JSON.stringify(track);
+    if (key === requestedTrack.current) return;
+    requestedTrack.current = key;
+    // Once captions have been hidden, a new track is ignored unless the module is loaded again.
+    if (mode !== "off") player.loadModule("captions");
+    player.setOption("captions", "track", track);
+  }
 
   // Latest values, readable from player callbacks without recreating the player.
   const latest = useRef({ captions, target, native, muted, onAutoplayBlocked, onUnavailable });
@@ -71,9 +88,9 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
               }
             },
             onApiChange: (e) => {
-              // The track list is only known once the captions module has loaded.
+              // Fires once playback starts and the captions module has loaded. Requests made earlier are ignored.
               const { captions, target, native } = latest.current;
-              if (captions !== "off") showCaptions(e.target, captions, target, native);
+              requestCaptions(e.target, captions, target, native);
             },
             onError: () => latest.current.onUnavailable(),
           },
@@ -85,6 +102,7 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
       cancelled = true;
       playerRef.current?.destroy();
       playerRef.current = null;
+      requestedTrack.current = null;
       mount.remove();
       setReady(false);
     };
@@ -131,14 +149,11 @@ export function YouTubePlayer({ externalId, active, muted, captions, target, nat
   useEffect(() => {
     const player = playerRef.current;
     if (!ready || !player) return;
-    // The captions module isn't part of the documented API, but is the only way to toggle captions at runtime.
-    if (captions !== "off") {
-      player.loadModule("captions");
-      showCaptions(player, captions, target, native);
-    } else {
-      player.unloadModule("captions");
-    }
-  }, [ready, captions, target, native]);
+    // Off-screen videos wait until they're swiped to, and unplayed ones until onApiChange.
+    if (!active || requestedTrack.current === null) return;
+    // The captions module isn't part of the documented API, but is the only way to change captions at runtime.
+    requestCaptions(player, captions, target, native);
+  }, [ready, active, captions, target, native]);
 
   return (
     <div className="relative h-full w-full bg-black">

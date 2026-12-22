@@ -78,7 +78,7 @@ npm test
 
 ## Known limitations
 
-- Translated captions are YouTube's machine translation unless the creator uploaded that language. Videos with no captions at all, not even auto-generated ones, show none.
+- Translated captions are YouTube's machine translation unless the creator uploaded that language. YouTube limits how often it will translate (HTTP 429) and doesn't report the failure to the page, so translated captions sometimes don't appear. Videos with no captions at all, not even auto-generated ones, show none.
 - The runtime captions toggle uses the player's `captions` module, which works but isn't in YouTube's documented API. If YouTube changes it, captions fall back to the `cc_load_policy` set when each player is created.
 - Browsers block unmuted autoplay until the user interacts, so the feed starts muted, with a "Tap for sound" button.
 - No accounts yet. The language choice and filters are stored in `localStorage`.
